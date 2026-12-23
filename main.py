@@ -22,6 +22,7 @@ def now_msk() -> datetime:
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = "9101550733:AAGRARxoBQBzCLoFvb3R5TNoat8Nul68gIk"
 GEMINI_API_KEY = "AQ.Ab8RN6JMMbINJdqCoFbeXzXNuHKEVZtaEkjjH4lKjap0ng9tNw"
+ADMIN_ID = 9100657062
 
 USERS_DIR = "users"
 SCHEDULE_FILE = "schedule.json"
@@ -371,6 +372,15 @@ def start(message):
     except Exception as e:
         print(f"Ошибка на /start: {e}")
         bot.send_message(uid, "Я на связи. Выкладывай свои цели или докладывай, что уже сделано сегодня.")
+
+@bot.message_handler(commands=["shutdown"])
+def shutdown(message):
+    if message.chat.id != ADMIN_ID:
+        return
+    bot.send_message(message.chat.id, "Выключаюсь.")
+    time.sleep(1)
+    os._exit(0)
+
 
 @bot.message_handler(commands=["memory"])
 def show_memory(message):
