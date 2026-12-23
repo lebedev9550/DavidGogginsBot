@@ -38,7 +38,15 @@ file_lock = threading.Lock()
 DAYS_RU = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
 
 def get_gemini_client():
-    return genai.Client(vertexai=True, api_key=GEMINI_API_KEY)
+    return genai.Client(
+        vertexai=True,
+        api_key=GEMINI_API_KEY,
+        http_options=types.HttpOptions(
+            api_version="v1",
+            headers={"x-goog-api-key": GEMINI_API_KEY},
+        ),
+    )
+
 
 # --- РАБОТА С ДАННЫМИ ПОЛЬЗОВАТЕЛЕЙ ---
 def load_json(path, default):
