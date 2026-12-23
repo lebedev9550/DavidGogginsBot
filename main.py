@@ -84,7 +84,7 @@ def compress_notes_if_needed(data: dict):
         return
     old_chunk = "\n".join(data["notes"][:12])
     try:
-            res = get_gemini_client().models.generate_content(
+        res = get_gemini_client().models.generate_content(
             model="gemini-2.5-flash",
             contents=(
                 "Сожми этот список старых заметок о пользователе в 3–4 коротких пункта "
@@ -97,6 +97,7 @@ def compress_notes_if_needed(data: dict):
     except Exception as e:
         print(f"[Сбой сжатия памяти] {e}")
         data["notes"] = data["notes"][-15:]
+
 
 def apply_memory_tag(chat_id: int, tag_payload: str):
     data = get_user_data(chat_id)
