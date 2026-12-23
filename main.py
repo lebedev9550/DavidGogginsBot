@@ -84,8 +84,8 @@ def compress_notes_if_needed(data: dict):
         return
     old_chunk = "\n".join(data["notes"][:12])
     try:
-        res = get_gemini_client().models.generate_content(
-            model="gemini-3.5-flash",
+            res = get_gemini_client().models.generate_content(
+            model="gemini-2.5-flash",
             contents=(
                 "Сожми этот список старых заметок о пользователе в 3–4 коротких пункта "
                 "(главные слабые места, привычки и прогресс), без воды и смайликов:\n\n" + old_chunk
@@ -219,7 +219,7 @@ def ask_agent(chat_id: int, user_text: str, is_scheduled: bool = False, media_by
         current_parts.append(types.Part.from_text(text=timed_msg))
         contents.append(types.Content(role="user", parts=current_parts))
 
-       models_to_try = [
+    models_to_try = [
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
         "gemini-2.0-flash",
