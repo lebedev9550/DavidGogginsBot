@@ -1,15 +1,15 @@
 import os
 import json
 import time
+import base64
 import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
+import requests
 import telebot
 from telebot import apihelper
-from google import genai
-from google.genai import types
 
-# --- 1. ЧАСОВОЙ ПОЯС МОСКВЫ (ЧТОБЫ СЕРВЕР В НИДЕРЛАНДАХ ЖИЛ ПО ТВОЕМУ ВРЕМЕНИ) ---
+# --- 1. ЧАСОВОЙ ПОЯС МОСКВЫ ---
 os.environ["TZ"] = "Europe/Moscow"
 if hasattr(time, "tzset"):
     time.tzset()
@@ -32,21 +32,36 @@ apihelper.CONNECT_TIMEOUT = 15
 apihelper.READ_TIMEOUT = 25
 apihelper.SESSION_TIME_TO_LIVE = 30
 
-# --- ИНИЦИАЛИЗАЦИЯ (ПРЯМОЕ ПОДКЛЮЧЕНИЕ ИЗ НИДЕРЛАНДОВ) ---
+# --- ИНИЦИАЛИЗАЦИЯ ---
 bot = telebot.TeleBot(BOT_TOKEN)
 file_lock = threading.Lock()
 DAYS_RU = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
 
-def get_gemini_client():
-    return genai.Client(
-        vertexai=True,
-        api_key=GEMINI_API_KEY,
-        http_options=types.HttpOptions(
-            api_version="v1",
-            headers={"x-goog-api-key": GEMINI_API_KEY},
-        ),
-    )
+def call_gemini_rest(prompt_text: str, system_prompt: str = "", contents_list: list = None, temperature: float = 0.82) -> str:
+    models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]
+    payload = {
+        "contents": contents_list or [{"role": "user", "parts": [{"text": prompt_text}]}],
+        "generationConfig": {"temperature": temperature},
+    }
+    if system_prompt:
+        payload["systemInstruction"] = {"parts": [{"text": system_prompt}]}
 
+    base_host = "https://aiplatform." + "https://googleapis.com"
+    last_err = None
+    for model_name in models:
+        url = f"{base_host}{model_name}:generateContent?key={GEMINI_API_KEY}"
+        try:
+            res = requests.post(url, json=payload, timeout=30)
+            if res.status_code == 200:
+                data = res.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            last_err = f"HTTP {res.status_code}: {res.text}"
+            print(f"[Модель {model_name} сбой]: {last_err}")
+        except Exception as e:
+            last_err = str(e)
+            print(f"[Модель {model_name} сеть]: {last_err}")
+        time.sleep(0.5)
+    raise RuntimeError(last_err)
 
 # --- РАБОТА С ДАННЫМИ ПОЛЬЗОВАТЕЛЕЙ ---
 def load_json(path, default):
@@ -92,20 +107,17 @@ def compress_notes_if_needed(data: dict):
         return
     old_chunk = "\n".join(data["notes"][:12])
     try:
-        res = get_gemini_client().models.generate_content(
-            model="gemini-2.5-flash",
-            contents=(
-                "Сожми этот список старых заметок о пользователе в 3–4 коротких пункта "
-                "(главные слабые места, привычки и прогресс), без воды и смайликов:\n\n" + old_chunk
-            ),
+        text = call_gemini_rest(
+            "Сожми этот список старых заметок о пользователе в 3–4 коротких пункта "
+            "(главные слабые места, привычки и прогресс), без воды и смайликов:\n\n" + old_chunk,
+            temperature=0.4,
         )
-        summary_lines = [line.strip() for line in res.text.strip().splitlines() if line.strip()]
+        summary_lines = [line.strip() for line in text.splitlines() if line.strip()]
         data["notes"] = summary_lines[:4] + data["notes"][12:]
         print(f"[ОПТИМИЗАЦИЯ] Сжата память для пользователя {data['chat_id']}")
     except Exception as e:
         print(f"[Сбой сжатия памяти] {e}")
         data["notes"] = data["notes"][-15:]
-
 
 def apply_memory_tag(chat_id: int, tag_payload: str):
     data = get_user_data(chat_id)
@@ -215,45 +227,24 @@ def ask_agent(chat_id: int, user_text: str, is_scheduled: bool = False, media_by
 
     contents = []
     if is_scheduled:
-        contents.append(types.Content(role="user", parts=[types.Part.from_text(text=user_text)]))
+        contents.append({"role": "user", "parts": [{"text": user_text}]})
     else:
         for item in data["history"][-16:]:
-            contents.append(
-                types.Content(role=item["role"], parts=[types.Part.from_text(text=item["text"])])
-            )
+            contents.append({"role": item["role"], "parts": [{"text": item["text"]}]})
         current_parts = []
         if media_bytes and media_mime:
-            current_parts.append(types.Part.from_bytes(data=media_bytes, mime_type=media_mime))
+            b64_data = base64.b64encode(media_bytes).decode("utf-8")
+            current_parts.append({"inline_data": {"mime_type": media_mime, "data": b64_data}})
         timed_msg = f"[{now.strftime('%d.%m %H:%M')}] {user_text}"
-        current_parts.append(types.Part.from_text(text=timed_msg))
-        contents.append(types.Content(role="user", parts=current_parts))
+        current_parts.append({"text": timed_msg})
+        contents.append({"role": "user", "parts": current_parts})
 
-    models_to_try = [
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.0-flash",
-    ]
-    full_text = ""
-    last_error = None
-    for model_name in models_to_try:
-        try:
-            fresh_client = get_gemini_client()
-            response = fresh_client.models.generate_content(
-                model=model_name,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    temperature=0.82,
-                ),
-                contents=contents,
-            )
-            full_text = response.text.strip()
-            break
-        except Exception as e:
-            last_error = e
-            print(f"[Модель {model_name} сбой]: {e}")
-            time.sleep(0.5)
-    else:
-        raise last_error
+    full_text = call_gemini_rest(
+        prompt_text="",
+        system_prompt=system_prompt,
+        contents_list=contents,
+        temperature=0.82,
+    )
 
     clean_lines = []
     for line in full_text.splitlines():
@@ -389,7 +380,6 @@ def shutdown(message):
     bot.send_message(message.chat.id, "Выключаюсь.")
     time.sleep(1)
     os._exit(0)
-
 
 @bot.message_handler(commands=["memory"])
 def show_memory(message):
