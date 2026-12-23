@@ -21,7 +21,7 @@ def now_msk() -> datetime:
 
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = "9101550733:AAGRARxoBQBzCLoFvb3R5TNoat8Nul68gIk"
-GEMINI_API_KEY = "AQ.Ab8RN6JMMbINJdqCoFbeXzXNuHKEVZtaEkjjH4lKjap0ng9tNw"
+GEMINI_API_KEY = "AQ.Ab8RN6Idedebl8RfuGdH9wkekurQOoxGVu2_3k4-fTU3kSgBlQ"
 ADMIN_ID = 9100657062
 
 USERS_DIR = "users"
@@ -38,7 +38,7 @@ file_lock = threading.Lock()
 DAYS_RU = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
 
 def get_gemini_client():
-    return genai.Client(api_key=GEMINI_API_KEY)
+    return genai.Client(vertexai=True, api_key=GEMINI_API_KEY)
 
 # --- РАБОТА С ДАННЫМИ ПОЛЬЗОВАТЕЛЕЙ ---
 def load_json(path, default):
@@ -219,9 +219,9 @@ def ask_agent(chat_id: int, user_text: str, is_scheduled: bool = False, media_by
         current_parts.append(types.Part.from_text(text=timed_msg))
         contents.append(types.Content(role="user", parts=current_parts))
 
-    models_to_try = [
-        "gemini-3.5-flash",
-        "gemini-3.5-flash-lite",
+       models_to_try = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
         "gemini-2.0-flash",
     ]
     full_text = ""
